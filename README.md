@@ -32,7 +32,7 @@ exemption comes out when it is fixed.
 | dataprof | two FFI defects, one a panic across the boundary ([record](docs/m0.5-smoke.md)) | fixed: [#608](https://github.com/AndreaBozzo/dataprof/pull/608), [#610](https://github.com/AndreaBozzo/dataprof/pull/610) |
 | arrow-rs | zero-length `Utf8` slice at a non-zero offset overruns its values buffer | fixed: [apache/arrow-rs#10910](https://github.com/apache/arrow-rs/issues/10910) |
 | nanoarrow | validation reads unaligned offsets through misaligned loads (UB) | fixed upstream, unreleased: [apache/arrow-nanoarrow#945](https://github.com/apache/arrow-nanoarrow/issues/945), [#946](https://github.com/apache/arrow-nanoarrow/pull/946) ([record](refval/README.md#findings)) |
-| DuckDB | Arrow import reads unaligned buffers through misaligned loads (UB) | fixed in 2.0.0: [duckdb/duckdb#26076](https://github.com/duckdb/duckdb/issues/26076), [#27147](https://github.com/duckdb/duckdb/pull/27147) ([record](adapters/duckdb/README.md#findings)) |
+| DuckDB | Arrow import reads unaligned buffers through misaligned loads (UB) | partly fixed in 2.0.0 ([#27147](https://github.com/duckdb/duckdb/pull/27147)): one zero-length case still crashes under full UBSan, under investigation: [duckdb/duckdb#26076](https://github.com/duckdb/duckdb/issues/26076) ([record](adapters/duckdb/README.md#findings)) |
 
 ## Scope
 

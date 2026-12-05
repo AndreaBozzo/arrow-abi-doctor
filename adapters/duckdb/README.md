@@ -61,9 +61,10 @@ none.
 
 ### An unaligned buffer is kept, and read through a misaligned pointer
 
-**Status: fixed in DuckDB 2.0.0
+**Status: partly fixed in DuckDB 2.0.0
 ([duckdb/duckdb#27147](https://github.com/duckdb/duckdb/pull/27147)), checked
-here on 2.0.1 (2026-12-05).** Reproduced on 1.5.5 and on 1.5.6 (2026-09-28),
+here on 2.0.1 (2026-12-05): the values buffer is copied, but a full UBSan run
+still crashes the worker on one unaligned case (below).** Reproduced on 1.5.5 and on 1.5.6 (2026-09-28),
 each built from the pinned source, and on DuckDB's development branch
 (`v2.0-cyanoptera` at `795e1c1`, a Debug build, which has UBSan on by
 default). Filed as
@@ -114,8 +115,13 @@ by name as refval carves out nanoarrow's (#945), and the ctest
 `duckdb_finding_unaligned_int32` checked on every sanitizer run that DuckDB's
 vector data *was* the caller's unaligned buffer. On 2.0.1 that test failed as
 designed: the vector data is a separate, aligned copy and the values read back
-intact. The carve-out and the reproducer came out together, so the sanitizer
-job now checks every unaligned cell with UBSan's alignment check on.
+intact, so the reproducer was retired.
+
+The carve-out did not come out with it. With the alignment check on, the
+2.0.1 worker crashed on `int32`, length zero, offset 9, one byte past
+alignment, validity omitted (case `03d0552725c149a56bbf60532e5d8303`, CI run
+47524894979), and the 5,576 cells after it went unrun. The run kept no UBSan
+report, so the site is not yet known; the carve-out stays until it is.
 
 ### `duckdb_arrow_scan` leaks every schema it asks for — known upstream
 
