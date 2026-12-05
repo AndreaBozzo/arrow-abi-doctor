@@ -344,9 +344,8 @@ jobs:
           CCACHE_MAXSIZE: 6G
       - name: ccache statistics
         run: ccache --show-stats
-      # Includes the DuckDB findings' reproducers: duckdb/duckdb#16050's leak,
-      # and the unaligned buffer DuckDB keeps. Each requires its finding, so
-      # each fails the day a pinned DuckDB changes.
+      # Includes the reproducer of duckdb/duckdb#16050's leak. It requires the
+      # leak, so it fails the day a pinned DuckDB stops leaking.
       - name: test
         run: ctest --test-dir build --output-on-failure
         env:

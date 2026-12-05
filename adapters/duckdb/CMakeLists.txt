@@ -40,17 +40,11 @@ set(duckdb_flags "")
 set(duckdb_link "")
 set(duckdb_jemalloc ON)
 if(ABI_SANITIZERS)
-  # With one known exception, carved out by name, as refval carves out
-  # nanoarrow's. DuckDB imports a primitive buffer without copying it and
-  # later loads its values through a typed pointer, which for an unaligned
-  # buffer (legal: "Consumers MAY decide not to support unaligned memory") is
-  # a misaligned load and undefined behaviour. Left on, UBSan would abort the
-  # worker at the first such case and hide everything else it could catch.
-  # The finding is not hidden: duckdb_finding_unaligned_int32 below
-  # reproduces it on every sanitizer run, and fails the day a pinned DuckDB
-  # stops doing it -- which is when this carve-out comes out.
+  # No carve-out: DuckDB 2.0.0 copies an unaligned Arrow buffer before its
+  # typed reads (duckdb/duckdb#26076, fixed by #27147), so UBSan's alignment
+  # check runs on DuckDB like every other check.
   set(duckdb_flags
-    "-fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=all -fno-omit-frame-pointer")
+    "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer")
   set(duckdb_link "-fsanitize=address,undefined")
   set(duckdb_jemalloc OFF)
 endif()
@@ -103,14 +97,3 @@ add_test(NAME duckdb_finding_arrow_scan_schema_leak
 # LeakSanitizer would report the very leak under test and fail the process.
 set_tests_properties(duckdb_finding_arrow_scan_schema_leak PROPERTIES
   ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
-
-# The standalone reproducer for the unaligned buffer DuckDB keeps: the
-# precondition of the misaligned loads the carve-out above exists for. It
-# requires DuckDB's vector to be the caller's unaligned buffer itself, so it
-# fails the day a pinned DuckDB copies or refuses one -- and the carve-out
-# comes out with it. README.md has the UBSan report from an uncarved build.
-add_executable(duckdb_finding_unaligned_int32 findings/unaligned_int32.c)
-target_link_libraries(duckdb_finding_unaligned_int32 PRIVATE
-  abi_duckdb abi_sanitize)
-add_test(NAME duckdb_finding_unaligned_int32
-         COMMAND duckdb_finding_unaligned_int32)

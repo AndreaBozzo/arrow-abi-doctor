@@ -7,10 +7,10 @@ what makes it an independent voice in a differential run (issue #12).
 
 | | |
 |---|---|
-| Version | DuckDB 1.5.6 |
-| Source | the tag's source archive, `archive/refs/tags/v1.5.6.tar.gz` |
-| SHA-256 | `1fadcbe9e69e1470f9093b6bcde08daf477d729c449e59a807f45c346622099b` |
-| Commit | `069cc9f9b5be802405797faecc284961b07c70ef` |
+| Version | DuckDB 2.0.1 |
+| Source | the tag's source archive, `archive/refs/tags/v2.0.1.tar.gz` |
+| SHA-256 | `1deae9d4917bd069c46c25c6ddbe51a2ef06cc7c12e6a10132af4fa0fb834a14` |
+| Commit | `8d78114e90a53823803660bf821f6073ac87da8c` |
 
 GitHub publishes no hash for a generated source archive, so the SHA-256 is the
 one this project computed when pinning it. The archive's own embedded commit id
@@ -61,10 +61,13 @@ none.
 
 ### An unaligned buffer is kept, and read through a misaligned pointer
 
-**Status: reproduced on 1.5.5 and on 1.5.6 (2026-09-28), each built from the
-pinned source, and on DuckDB's development branch (`v2.0-cyanoptera` at
-`795e1c1`, a Debug build, which has UBSan on by default). Filed as
-[duckdb/duckdb#26076](https://github.com/duckdb/duckdb/issues/26076)** on
+**Status: fixed in DuckDB 2.0.0
+([duckdb/duckdb#27147](https://github.com/duckdb/duckdb/pull/27147)), checked
+here on 2.0.1 (2026-12-05).** Reproduced on 1.5.5 and on 1.5.6 (2026-09-28),
+each built from the pinned source, and on DuckDB's development branch
+(`v2.0-cyanoptera` at `795e1c1`, a Debug build, which has UBSan on by
+default). Filed as
+[duckdb/duckdb#26076](https://github.com/duckdb/duckdb/issues/26076) on
 2026-09-23, with a compact C-API reproducer.
 
 Two sites, the same on both builds. One unaligned case per type, alignment and
@@ -86,7 +89,7 @@ address. DuckDB's typed reads through that vector are then loads of a
 misaligned `int32_t`, which is undefined behaviour in C++. Corpus A found it
 on its first unaligned cell (`int32`, length one, offset 1, alignment +1).
 
-[`findings/unaligned_int32.c`](findings/unaligned_int32.c) reproduces it with
+`findings/unaligned_int32.c` (retired with the fix; see this file's git history) reproduced it with
 DuckDB's C API and nothing of this project: four `int32` values one byte past
 a 4-byte boundary, imported, then exported with `duckdb_data_chunk_to_arrow`.
 Against DuckDB built with UBSan's alignment check on:
@@ -106,13 +109,13 @@ the hardware tolerating it, not the code being correct. On a platform that
 traps on misaligned loads, or under a compiler that exploits the UB, it need
 not work.
 
-So DuckDB is built here with `-fno-sanitize=alignment`, carved out by name as
-refval carves out nanoarrow's (#945). Without the carve-out, UBSan would abort
-the worker at the first unaligned cell and hide everything after it. The ctest
-`duckdb_finding_unaligned_int32` checks the precondition on every sanitizer
-run: that DuckDB's vector data *is* the caller's unaligned buffer. It fails the
-day a pinned DuckDB copies or refuses such a buffer, and the carve-out comes
-out then.
+Until 2.0.1, DuckDB was built here with `-fno-sanitize=alignment`, carved out
+by name as refval carves out nanoarrow's (#945), and the ctest
+`duckdb_finding_unaligned_int32` checked on every sanitizer run that DuckDB's
+vector data *was* the caller's unaligned buffer. On 2.0.1 that test failed as
+designed: the vector data is a separate, aligned copy and the values read back
+intact. The carve-out and the reproducer came out together, so the sanitizer
+job now checks every unaligned cell with UBSan's alignment check on.
 
 ### `duckdb_arrow_scan` leaks every schema it asks for — known upstream
 
