@@ -16,12 +16,12 @@ endif()
 
 include(ExternalProject)
 
-set(ABI_DUCKDB_VERSION "1.5.6")
-set(ABI_DUCKDB_COMMIT "069cc9f9b5be802405797faecc284961b07c70ef")
+set(ABI_DUCKDB_VERSION "2.0.1")
+set(ABI_DUCKDB_COMMIT "8d78114e90a53823803660bf821f6073ac87da8c")
 set(ABI_DUCKDB_URL
   "https://github.com/duckdb/duckdb/archive/refs/tags/v${ABI_DUCKDB_VERSION}.tar.gz")
 set(ABI_DUCKDB_SHA256
-  "1fadcbe9e69e1470f9093b6bcde08daf477d729c449e59a807f45c346622099b")
+  "1deae9d4917bd069c46c25c6ddbe51a2ef06cc7c12e6a10132af4fa0fb834a14")
 set(ABI_DUCKDB_SOURCE_DIR "" CACHE PATH
   "Extracted DuckDB source tree; the pinned archive is fetched when empty")
 
