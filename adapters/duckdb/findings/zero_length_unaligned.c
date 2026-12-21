@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
                                 .children = cols_s,
                                 .release = release_schema};
   struct ArrowArray   col = {
-        .n_buffers = 2, .buffers = col_buffers, .release = release_array};
+      .n_buffers = 2, .buffers = col_buffers, .release = release_array};
   struct ArrowArray            *cols[1] = {&col};
   struct ArrowArray             root = {.n_buffers = 1,
                                         .buffers = root_buffers,
