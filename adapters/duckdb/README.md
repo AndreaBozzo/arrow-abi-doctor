@@ -61,10 +61,11 @@ none.
 
 ### An unaligned buffer is kept, and read through a misaligned pointer
 
-**Status: partly fixed in DuckDB 2.0.0
+**Status: fixed in DuckDB 2.0.0
 ([duckdb/duckdb#27147](https://github.com/duckdb/duckdb/pull/27147)), checked
-here on 2.0.1 (2026-12-05): the values buffer is copied, but a full UBSan run
-still crashes the worker on one unaligned case (below).** Reproduced on 1.5.5 and on 1.5.6 (2026-09-28),
+here on 2.0.1: every array cell of Corpus A agrees with UBSan's alignment check
+on (2026-12-21, CI run 50870346982). The fix added the zero-length finding
+below.** Reproduced on 1.5.5 and on 1.5.6 (2026-09-28),
 each built from the pinned source, and on DuckDB's development branch
 (`v2.0-cyanoptera` at `795e1c1`, a Debug build, which has UBSan on by
 default). Filed as
@@ -123,8 +124,9 @@ nothing to do with alignment checking: it happens with the check on and off.
 
 ### A zero-length unaligned array reaches `memcpy` with a null destination
 
-**Status: open on 2.0.1 and on DuckDB's `main` (source read 2026-12-21). Not
-filed.** Case `03d0552725c149a56bbf60532e5d8303`: `int32`, length zero, offset
+**Status: open on 2.0.1 and on DuckDB's `main` (source read 2026-12-21).
+Reported on 2026-12-21 as a
+[comment on duckdb/duckdb#26076](https://github.com/duckdb/duckdb/issues/26076#issuecomment-7922633841).** Case `03d0552725c149a56bbf60532e5d8303`: `int32`, length zero, offset
 9, one byte past alignment, validity omitted. From CI run 50862746466:
 
 ```
@@ -138,8 +140,15 @@ src/function/table/arrow_conversion.cpp:96:8: runtime error:
 `SetVectorData`, added with the fix for #26076, copies an unaligned buffer into
 the vector's own memory. For an array of length zero that memory is null, and
 the call is `memcpy(nullptr, data, 0)`. It copies nothing and gives no wrong
-value. It is undefined behaviour in C and C++ up to C23, and it aborts a UBSan
+value. It is undefined behaviour in C before C2y and in C++, and it aborts a UBSan
 build. Returning before the copy when `size` is 0 would avoid it.
+
+[`findings/zero_length_unaligned.c`](findings/zero_length_unaligned.c)
+reproduces it with DuckDB's C API and nothing of this project. With
+`arrow_conversion.cpp` built under UBSan and linked into the 2.0.1 static
+library, it aborts at line 96. With the buffer aligned (any argument), or with a
+`size > 0` guard around the copy, it imports 0 rows. It is not a ctest: the
+build here turns off the check that reports it.
 
 DuckDB is built here with `-fno-sanitize=nonnull-attribute` for this, so that the
 cells after it run.
