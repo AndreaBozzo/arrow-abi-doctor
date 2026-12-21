@@ -41,13 +41,14 @@ set(duckdb_link "")
 set(duckdb_jemalloc ON)
 if(ABI_SANITIZERS)
   # With one known exception, carved out by name, as refval carves out
-  # nanoarrow's. DuckDB 2.0.0 copies an unaligned values buffer before its
-  # typed reads (duckdb/duckdb#26076, #27147), but with the alignment check on,
-  # 2.0.1 still crashes the worker on a zero-length int32 at offset 9 one byte
-  # past alignment (CI run 47524894979), and every later cell goes unrun. The
-  # carve-out stays until that case is understood; see README.md.
+  # nanoarrow's. For an unaligned array of length zero, DuckDB 2.0.1 calls
+  # memcpy with a null destination and a size of 0 (SetVectorData,
+  # arrow_conversion.cpp:96; CI run 50862746466). No byte is touched, but the
+  # argument is declared nonnull, so UBSan aborts the worker and every later
+  # cell goes unrun. A null pointer that is really read or written still
+  # faults, and ASan still reports it. See README.md.
   set(duckdb_flags
-    "-fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=all -fno-omit-frame-pointer")
+    "-fsanitize=address,undefined -fno-sanitize=nonnull-attribute -fno-sanitize-recover=all -fno-omit-frame-pointer")
   set(duckdb_link "-fsanitize=address,undefined")
   set(duckdb_jemalloc OFF)
 endif()

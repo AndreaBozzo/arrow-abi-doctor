@@ -33,8 +33,8 @@ DuckDB is built as RelWithDebInfo, with its assertions as released, and
 without the parquet extension, the shell or its unit tests. Under
 `ABI_SANITIZERS` there are two departures from the shipped build:
 
-- DuckDB itself is instrumented with ASan and UBSan, except UBSan's alignment
-  check (see the first finding below).
+- DuckDB itself is instrumented with ASan and UBSan, except UBSan's
+  `nonnull-attribute` check (see the zero-length finding below).
 - jemalloc is off. DuckDB allocates its vectors through it, and ASan cannot
   see into an allocator it did not replace.
 
@@ -117,11 +117,32 @@ vector data *was* the caller's unaligned buffer. On 2.0.1 that test failed as
 designed: the vector data is a separate, aligned copy and the values read back
 intact, so the reproducer was retired.
 
-The carve-out did not come out with it. With the alignment check on, the
-2.0.1 worker crashed on `int32`, length zero, offset 9, one byte past
-alignment, validity omitted (case `03d0552725c149a56bbf60532e5d8303`, CI run
-47524894979), and the 5,576 cells after it went unrun. The run kept no UBSan
-report, so the site is not yet known; the carve-out stays until it is.
+The 2.0.1 worker still crashed, on a zero-length case, and the alignment
+carve-out was put back for it by mistake. The crash is the next finding and has
+nothing to do with alignment checking: it happens with the check on and off.
+
+### A zero-length unaligned array reaches `memcpy` with a null destination
+
+**Status: open on 2.0.1 and on DuckDB's `main` (source read 2026-12-21). Not
+filed.** Case `03d0552725c149a56bbf60532e5d8303`: `int32`, length zero, offset
+9, one byte past alignment, validity omitted. From CI run 50862746466:
+
+```
+src/function/table/arrow_conversion.cpp:96:8: runtime error:
+  null pointer passed as argument 1, which is declared to never be null
+    #0 in SetVectorData arrow_conversion.cpp:96
+    #1 in duckdb::ArrowToDuckDBConversion::ColumnArrowToDuckDB(...)
+    #2 in duckdb_data_chunk_from_arrow src/main/capi/v1/arrow-c.cpp:196
+```
+
+`SetVectorData`, added with the fix for #26076, copies an unaligned buffer into
+the vector's own memory. For an array of length zero that memory is null, and
+the call is `memcpy(nullptr, data, 0)`. It copies nothing and gives no wrong
+value. It is undefined behaviour in C and C++ up to C23, and it aborts a UBSan
+build. Returning before the copy when `size` is 0 would avoid it.
+
+DuckDB is built here with `-fno-sanitize=nonnull-attribute` for this, so that the
+cells after it run.
 
 ### `duckdb_arrow_scan` leaks every schema it asks for — known upstream
 
