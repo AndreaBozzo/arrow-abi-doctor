@@ -50,6 +50,12 @@ typedef struct {
    * header, so a line that silently lacks it is not read as agreement.
    */
   int hands_back;
+  /*
+   * Set by a consumer whose runtime survived a panic during the current case,
+   * so the refusal it returns is not read as a clean one. abi_worker_run_case()
+   * clears it before each case.
+   */
+  int panicked;
 } AbiWorker;
 
 /*
@@ -116,6 +122,7 @@ typedef struct {
   const AbiCallseqResult    *callseq;
   const AbiLifecycleVerdict *lifecycle;
   int                        lifecycle_strict;
+  int                        panicked;
 } AbiWorkerExtras;
 
 /*

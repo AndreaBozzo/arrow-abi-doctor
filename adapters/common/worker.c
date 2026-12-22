@@ -142,6 +142,7 @@ void abi_case_list_free(AbiCaseList *l) {
 int abi_worker_open(const AbiWorkerArgs *args, AbiWorker *w) {
   w->consumer_moves = 0;
   w->hands_back = 0;
+  w->panicked = 0;
   w->out = fopen(args->results, "wb");
   if (!w->out) {
     fprintf(stderr, "error: cannot write results to %s\n", args->results);
@@ -329,6 +330,15 @@ void abi_worker_digest_sent(AbiWorkerDigest *d, const struct ArrowSchema *s,
 
 void abi_worker_digest_received(AbiWorkerDigest *d, const struct ArrowSchema *s,
                                 const struct ArrowArray *a) {
+  /*
+   * What was not safe to digest on the way in is not safe on the way out: a
+   * consumer that accepts a B1 case hands the same invalid buffers back.
+   */
+  if (!d->have_sent) {
+    snprintf(d->received_error, sizeof(d->received_error),
+             "not digested: there is no sent digest to compare it with");
+    return;
+  }
   digest_half(&d->have_received, &d->received, d->received_error,
               sizeof(d->received_error), s, a);
 }
@@ -422,6 +432,7 @@ void abi_worker_result(AbiWorker *w, const char *case_path, const char *id,
   put_field(out, "id", id ? id : "", 0);
   put_field(out, "status", status, 0);
   put_field(out, "detail", detail, 0);
+  if (x && x->panicked) put_bool(out, "panicked", 1, 0);
   if (x && x->observer) put_observer(out, x->observer);
   if (x && x->digest) put_digest(out, x->digest);
   if (x && x->callseq) put_callseq(out, x->callseq);
@@ -447,6 +458,7 @@ void abi_worker_run_case(AbiWorker *w, const char *case_path,
   memset(&err, 0, sizeof(err));
   memset(id, 0, sizeof(id));
   memset(&x, 0, sizeof(x));
+  w->panicked = 0;
 
   st = abi_case_read_file(case_path, &c, &err);
   if (st != ABI_OK) {
@@ -521,6 +533,7 @@ void abi_worker_run_case(AbiWorker *w, const char *case_path,
   x.callseq = &cs;
   x.lifecycle = &lc;
   x.lifecycle_strict = !w->consumer_moves;
+  x.panicked = w->panicked;
   abi_worker_result(w, case_path, id, status, detail, &x);
 
   abi_reconstruction_free(r);
