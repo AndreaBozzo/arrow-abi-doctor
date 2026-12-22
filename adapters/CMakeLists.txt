@@ -27,7 +27,13 @@ if(ABI_DUCKDB)
   add_subdirectory(duckdb)
 endif()
 
-# Arrow C++ is opt-in for the same reason, and its worker is C++.
+# Arrow Go is opt-in because it needs a Go toolchain. `go build` does the work.
+option(ABI_ARROW_GO "Build the Arrow Go worker" OFF)
+if(ABI_ARROW_GO)
+  add_subdirectory(arrow_go)
+endif()
+
+# Arrow C++ is opt-in as DuckDB is, and its worker is C++.
 option(ABI_ARROW_CPP "Build the Arrow C++ worker, and Arrow C++ with it" OFF)
 if(ABI_ARROW_CPP)
   if(NOT ABI_CXX)

@@ -13,6 +13,7 @@ one thing here that still runs standalone.
 | `dataprof`  | M0.5 — smoke test of our own instrument; M1 — the Python worker, pyarrow and dataprof as the first differential pair | C + Python |
 | `arrow_cpp` | M1 — Arrow C++ built from pinned source, under the sanitizers | C++ |
 | `duckdb`    | M1 — DuckDB built from pinned source, under the sanitizers | C, over DuckDB's C API |
+| `arrow_go`  | M3 — Arrow Go's `cdata`, with and without `ValidateFull` ([README](arrow_go/README.md)) | Go + C |
 | `arrow_rs`  | M3 | Rust |
 | `adbc`      | M3 | C |
 

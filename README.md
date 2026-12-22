@@ -16,6 +16,7 @@ frozen conformance model of N = 5650 cells ([docs/coverage-matrix.md](docs/cover
 | Arrow C++ 25.0.1 | source, ASan + UBSan | 5650 | 0 | 0 |
 | DuckDB 2.0.1 | source, ASan + UBSan¹ | 3760 | 0 | 1890 — no stream import in its C API |
 | dataprof 0.16.0 (arrow-rs) | wheel | 5645 | 0 | 5 — `profile()` drains a stream, so it cannot stop after the schema |
+| Arrow Go 18.9.0 | module, on Windows | 0 | 5650² | 0 |
 
 "Agree" means the case ran its call sequence, the lifecycle was clean, nothing
 leaked, and the data that came back has the logical digest of what was sent.
@@ -24,6 +25,10 @@ leaked, and the data that came back has the logical digest of what was sent.
 zero, DuckDB calls `memcpy` with a null destination and a size of 0 (the finding
 below), which would abort the run at the first such cell. The exemption comes
 out when it is fixed. The alignment check is on.
+
+² One lifecycle violation, the same on every cell: Arrow Go releases child
+schemas itself (the finding below). The data came back intact on the 5640 that
+carry an array. Not in CI yet.
 
 ## Findings
 
@@ -34,6 +39,7 @@ out when it is fixed. The alignment check is on.
 | nanoarrow | validation reads unaligned offsets through misaligned loads (UB) | fixed in 0.10.0: [apache/arrow-nanoarrow#945](https://github.com/apache/arrow-nanoarrow/issues/945), [#946](https://github.com/apache/arrow-nanoarrow/pull/946) ([record](refval/README.md#findings)) |
 | DuckDB | Arrow import reads unaligned buffers through misaligned loads (UB) | fixed in 2.0.0: [duckdb/duckdb#26076](https://github.com/duckdb/duckdb/issues/26076), [#27147](https://github.com/duckdb/duckdb/pull/27147) ([record](adapters/duckdb/README.md#findings)) |
 | DuckDB | a zero-length unaligned array reaches `memcpy` with a null destination and size 0 (UB before C2y, no wrong value) | open, [reported on #26076](https://github.com/duckdb/duckdb/issues/26076#issuecomment-7922633841) ([record](adapters/duckdb/README.md#findings)) |
+| Arrow Go | importing a schema calls its children's release callbacks, which the specification forbids | open: [apache/arrow-go#1948](https://github.com/apache/arrow-go/issues/1948), fix proposed in [#1949](https://github.com/apache/arrow-go/pull/1949) ([record](adapters/arrow_go/README.md#findings)) |
 
 ## Scope
 
@@ -94,6 +100,7 @@ ctest --test-dir build --output-on-failure
 | `-DABI_SANITIZERS=ON` | ASan and UBSan, Linux |
 | `-DABI_DUCKDB=ON` | DuckDB, built from pinned source |
 | `-DABI_CXX=ON -DABI_ARROW_CPP=ON` | Arrow C++, built from pinned source |
+| `-DABI_ARROW_GO=ON` | the Arrow Go worker; needs a Go toolchain |
 
 The engines build on Linux only and take 10–20 minutes each.
 [AGENTS.md](AGENTS.md) lists every command: corpus generation, the coordinator
@@ -118,7 +125,7 @@ covers host setup.
 libabi/       the format, reconstruction, lifecycle observer, digests
 tools/        abicase CLI, model enumerator, corpus generators, report
 coordinator/  Rust: one process per consumer, so a crash is a result
-adapters/     workers: null, faulty, dataprof/pyarrow, arrow_cpp, duckdb
+adapters/     workers: null, faulty, dataprof/pyarrow, arrow_cpp, duckdb, arrow_go
 refval/       nanoarrow as the reference validator
 corpus/       a/ is generated; b1/ is committed
 docs/         specifications and records
