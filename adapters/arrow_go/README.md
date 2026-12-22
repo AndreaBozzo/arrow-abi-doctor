@@ -66,8 +66,9 @@ apache/arrow-go#993, the null count. 18.7.0 already refused the
 
 ### Arrow Go releases the children of an imported schema
 
-**Status: confirmed on 18.7.0, 18.8.0 and 18.9.0; not filed upstream.** The code
-is unchanged on `main` at `b7f4701` (read, not run, 2026-12-22).
+**Status: confirmed on 18.7.0, 18.8.0, 18.9.0 and `main` at `b7f4701`; filed as
+[apache/arrow-go#1948](https://github.com/apache/arrow-go/issues/1948) with
+a fix in [#1949](https://github.com/apache/arrow-go/pull/1949), both open (2026-12-22).**
 
 `importSchema` starts with `defer C.ArrowSchemaRelease(schema)` and calls itself
 for every child and for the dictionary, so each is released through its own
@@ -85,5 +86,5 @@ callback before the parent is. The specification:
   marked released is unaffected, ours included. One whose children cannot be
   released on their own would be, and no such producer has been tested.
 - **Schemas only.** No array case shows a child array released this way.
-- **A fix** would release once, in the exported entry points, and leave the
-  recursion without a release.
+- **The fix** releases the base structure once and recurses without releasing.
+  `main` with #1949 applied agrees on 5650 of 5650 cells, both consumers.

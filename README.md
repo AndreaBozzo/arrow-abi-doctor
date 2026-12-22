@@ -39,7 +39,7 @@ carry an array. Not in CI yet.
 | nanoarrow | validation reads unaligned offsets through misaligned loads (UB) | fixed in 0.10.0: [apache/arrow-nanoarrow#945](https://github.com/apache/arrow-nanoarrow/issues/945), [#946](https://github.com/apache/arrow-nanoarrow/pull/946) ([record](refval/README.md#findings)) |
 | DuckDB | Arrow import reads unaligned buffers through misaligned loads (UB) | fixed in 2.0.0: [duckdb/duckdb#26076](https://github.com/duckdb/duckdb/issues/26076), [#27147](https://github.com/duckdb/duckdb/pull/27147) ([record](adapters/duckdb/README.md#findings)) |
 | DuckDB | a zero-length unaligned array reaches `memcpy` with a null destination and size 0 (UB before C2y, no wrong value) | open, [reported on #26076](https://github.com/duckdb/duckdb/issues/26076#issuecomment-7922633841) ([record](adapters/duckdb/README.md#findings)) |
-| Arrow Go | importing a schema calls its children's release callbacks, which the specification forbids | confirmed on 18.7.0 to 18.9.0, not filed ([record](adapters/arrow_go/README.md#findings)) |
+| Arrow Go | importing a schema calls its children's release callbacks, which the specification forbids | open: [apache/arrow-go#1948](https://github.com/apache/arrow-go/issues/1948), fix proposed in [#1949](https://github.com/apache/arrow-go/pull/1949) ([record](adapters/arrow_go/README.md#findings)) |
 
 ## Scope
 
