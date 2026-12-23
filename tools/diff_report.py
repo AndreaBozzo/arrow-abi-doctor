@@ -61,6 +61,12 @@ CLAIM = (
 # §5: the dimensions whose classes a consumer may decline, and the class of each
 # that stays `ACCEPT` whatever the documentation says. `type` has none.
 ROUTABLE = {"offset": "0", "alignment": "natural", "type": None}
+# A lifecycle finding without its path: a rule and an object of abi/lifecycle.h.
+LIFECYCLE_KIND = re.compile(
+    "(released-before-import|not-released-by-consumer|released-twice|never-released"
+    "|released-at-stale-location|imported-out-of-order|child-released-by-consumer)"
+    " (schema|array|stream)"
+)
 
 
 def expected_outcome(cell: Case) -> str:
@@ -158,6 +164,44 @@ def classify(  # noqa: PLR0911, PLR0912
     return "agree", None, detail
 
 
+def finding_kind(finding: str) -> str:
+    """The rule and object of a finding, which a line writes as "rule object path"."""
+    return " ".join(finding.split(" ")[:2])
+
+
+def beside_lifecycle(
+    line: dict[str, Any],
+    cell: Case,
+    consumer: str,
+    limits: list[dict[str, Any]],
+    hands_back: bool = False,
+) -> dict[str, Any]:
+    """`lifecycle_only`, the kinds of finding, or a `reason` naming what is beside them.
+
+    Asked of `classify` itself, over the line with those findings taken off: a
+    leak, a changed digest or a panic beside them still makes it something
+    other than an agreement. The observer counts releases below the base on its
+    own, so any it saw beyond the findings stay, and so does a finding the line
+    counts without naming.
+    """
+    lifecycle = line.get("lifecycle") or {}
+    found = lifecycle.get("violations") or []
+    if not found or lifecycle.get("count", len(found)) != len(found):
+        return {}
+    obs = line.get("observer") or {}
+    children = sum(f.startswith("child-released-by-consumer ") for f in found)
+    rest = {
+        **line,
+        "observer": {**obs, "violations": max(0, obs.get("violations", 0) - children)},
+        "lifecycle": {**lifecycle, "violations": []},
+    }
+    state, _, other = classify(rest, cell, consumer, limits, hands_back)
+    if state != "agree":
+        reason = classify(line, cell, consumer, limits, hands_back)[2]
+        return {"reason": f"{reason}; beside it: {other}"}
+    return {"lifecycle_only": sorted({finding_kind(f) for f in found})}
+
+
 def case_key(path: str) -> str:
     """The case id a path names: the coordinator's case lists are corpus paths."""
     return Path(path.replace("\\", "/")).stem
@@ -213,6 +257,7 @@ def build(
                 record = {"state": state, "status": line.get("status"), "reason": reason}
                 if route:
                     record["route"] = route
+                record |= beside_lifecycle(line, cell, name, limits, hands_back)
             record["case_id"] = case_id
             per_cell[cell][name] = record
             if record.get("route") in findings:
@@ -436,13 +481,17 @@ def load_expected(path: Path) -> dict[str, dict[str, Any]]:
     )
     for name, entry in consumers.items():
         where = f"{path.name} consumer.{name}"
-        unknown = set(entry) - {"unrun", "disagree", "why"}
+        unknown = set(entry) - {"unrun", "disagree", "lifecycle", "why"}
         if unknown:
             raise SystemExit(f"{where}: unknown key(s) {sorted(unknown)}")
         bad = [x for x in entry.get("unrun", []) if x not in LIFECYCLE]
         if bad:
             raise SystemExit(f"{where}: {bad} not lifecycles of the model")
-        if (entry.get("unrun") or entry.get("disagree")) and not entry.get("why"):
+        bad = [x for x in entry.get("lifecycle", []) if not LIFECYCLE_KIND.fullmatch(x)]
+        if bad:
+            raise SystemExit(f"{where}: {bad} not `rule object` of abi/lifecycle.h")
+        allows = entry.get("unrun") or entry.get("disagree") or entry.get("lifecycle")
+        if allows and not entry.get("why"):
             raise SystemExit(f"{where}: `why` is required")
     return consumers
 
@@ -462,6 +511,8 @@ def check_expected(report: dict[str, Any], expected: dict[str, dict[str, Any]]) 
         consumer = s["consumer"] or name
         entry = expected.get(consumer, {})
         unrun, disagree = set(entry.get("unrun", [])), set(entry.get("disagree", []))
+        known = set(entry.get("lifecycle", []))
+        seen: set[str] = set()
         ran_unrun: Counter[str] = Counter()
         for cell in report["cells"]:
             record = cell["consumers"].get(name)
@@ -471,6 +522,10 @@ def check_expected(report: dict[str, Any], expected: dict[str, dict[str, Any]]) 
             state = record["state"]
             # A crash is `not-run` with a defect route; it fails wherever it lands.
             crashed = record.get("route") == "defect" and state != "disagree"
+            kinds = set(record.get("lifecycle_only", []))
+            seen |= kinds
+            if state == "disagree" and kinds and kinds <= known:
+                continue
             if crashed or (state == "disagree" and cell["case_id"] not in disagree):
                 unexpected.append(f"{where}: {record['reason']}")
             elif state in ("not-run", "inexpressible") and cell["lifecycle"] not in unrun:
@@ -483,6 +538,7 @@ def check_expected(report: dict[str, Any], expected: dict[str, dict[str, Any]]) 
             f"{consumer}: ran {n} `{lc}` cell(s) it is expected not to"
             for lc, n in ran_unrun.items()
         ]
+        stale += [f"{consumer}: no cell has only `{k}`" for k in sorted(known - seen)]
     for note in stale:
         print(f"note  stale expectation, {note}")
     for miss in unexpected[:20]:

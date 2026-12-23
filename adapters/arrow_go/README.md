@@ -28,17 +28,26 @@ cargo run -p abi-coordinator -- \
 
 ## Results
 
-Run on Windows x86_64 with go1.26.4 on 2026-12-22, without sanitizers. The
-Linux and `ABI_SANITIZERS` builds have not been run, and CI does not build this
-worker yet.
+All with go1.26.4, both consumers:
 
-**Corpus A**: 18.7.0, 18.8.0 and 18.9.0, both consumers, ran 5650 of 5650 cells.
-Every cell was accepted and nothing leaked. The logical digest matched on the
+| Build | Versions | Date |
+|---|---|---|
+| Windows x86_64 | 18.7.0, 18.8.0, 18.9.0 | 2026-12-22 |
+| Linux x86_64, gcc 13.3 | 18.7.0, 18.8.0, 18.9.0 | 2026-12-23 |
+| the same with `ABI_SANITIZERS` | 18.9.0 | 2026-12-23 |
+
+CI runs Corpus A on the last one.
+
+**Corpus A**: every build ran 5650 of 5650 cells for every version. Every cell was accepted and nothing leaked. The logical digest matched on the
 5640 cells that carry an array, unaligned buffers included; the other 10 are
 schema-only streams. Every cell also carries the lifecycle violation
-below, so the differential report counts all 5650 as disagreements.
+below, so the differential report counts all 5650 as disagreements;
+`docs/expected-results.toml` allows that violation, and only alone. Neither ASan
+nor UBSan reported anything, and LeakSanitizer found no leak at exit.
 
-**Corpus B1**: one process per case. No version panicked, crashed or leaked.
+**Corpus B1**: one process per case. No version panicked, crashed or leaked on
+Windows or on Linux without sanitizers. The table is Windows; Linux differs on
+one case, and the sanitizers on two, given below it.
 
 | Case | import, all three | `ValidateFull` 18.7.0 | 18.8.0 and 18.9.0 |
 |---|---|---|---|
@@ -54,8 +63,15 @@ below, so the differential report counts all 5650 as disagreements.
 | `length-beyond-int32` | accepted | accepted | accepted |
 
 The last four are `UNSPECIFIED`: no consumer can check a buffer's size.
-`last-offset-beyond-values` is refused because the bytes it reaches are not
-valid UTF-8, which depends on what lies past the buffer.
+Two of them depend on what lies past the buffer:
+
+- `last-offset-beyond-values`: `ValidateFull` checks the bytes the offset reaches
+  for UTF-8. Windows refused them, Linux accepted them, and ASan ends the process
+  there with a heap-buffer-overflow, a 48-byte read. `arrow-go` accepts the case
+  in every build.
+- `offsets-buffer-empty`: the import takes the last offset from a buffer with no
+  bytes. It accepted what it found on Windows and Linux; under ASan the offset is
+  the allocator's fill pattern, -1094795586, and both consumers refuse it.
 
 Of the three 18.8.0 changes issue #20 lists, this corpus shows one:
 apache/arrow-go#993, the null count. 18.7.0 already refused the
@@ -67,8 +83,9 @@ apache/arrow-go#993, the null count. 18.7.0 already refused the
 ### Arrow Go releases the children of an imported schema
 
 **Status: confirmed on 18.7.0, 18.8.0, 18.9.0 and `main` at `b7f4701`; filed as
-[apache/arrow-go#1948](https://github.com/apache/arrow-go/issues/1948) with
-a fix in [#1949](https://github.com/apache/arrow-go/pull/1949), both open (2026-12-22).**
+[apache/arrow-go#1948](https://github.com/apache/arrow-go/issues/1948) and fixed by
+[#1949](https://github.com/apache/arrow-go/pull/1949), merged 2026-12-22 and in no
+release yet.**
 
 `importSchema` starts with `defer C.ArrowSchemaRelease(schema)` and calls itself
 for every child and for the dictionary, so each is released through its own

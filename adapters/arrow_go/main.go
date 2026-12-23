@@ -228,11 +228,25 @@ func version() string {
 }
 
 func run() int {
+	// Freed at the end, though the process is about to exit: LeakSanitizer looks
+	// then, and has to find nothing for a leak of Arrow Go's to stand out.
+	var owned []unsafe.Pointer
+	defer func() {
+		for _, p := range owned {
+			C.free(p)
+		}
+	}()
+	cstring := func(s string) *C.char {
+		p := C.CString(s)
+		owned = append(owned, unsafe.Pointer(p))
+		return p
+	}
 	argv := make([]*C.char, len(os.Args))
 	for i, arg := range os.Args {
-		argv[i] = C.CString(arg)
+		argv[i] = cstring(arg)
 	}
 	cargv := (**C.char)(C.calloc(C.size_t(len(argv)+1), C.size_t(unsafe.Sizeof(argv[0]))))
+	owned = append(owned, unsafe.Pointer(cargv))
 	copy(unsafe.Slice(cargv, len(argv)), argv)
 
 	var args C.AbiWorkerArgs
@@ -251,6 +265,7 @@ func run() int {
 	// Both outlive every call into C and are read by it, so they are C's.
 	list := (*C.AbiCaseList)(C.calloc(1, C.sizeof_AbiCaseList))
 	w := (*C.AbiWorker)(C.calloc(1, C.sizeof_AbiWorker))
+	owned = append(owned, unsafe.Pointer(list), unsafe.Pointer(w))
 	if C.abi_worker_read_cases(args.cases, list) != 0 {
 		return 1
 	}
@@ -260,7 +275,7 @@ func run() int {
 	// Arrow Go moves what it takes into storage of its own.
 	w.consumer_moves = 1
 	w.hands_back = 1
-	C.abi_worker_header(w, C.CString(name), C.CString(version()))
+	C.abi_worker_header(w, cstring(name), cstring(version()))
 
 	for _, path := range unsafe.Slice(list.paths, int(list.count)) {
 		c := &consumer{full: name == "arrow-go-full"}

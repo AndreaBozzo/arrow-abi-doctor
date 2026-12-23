@@ -356,6 +356,60 @@ def test_expected_only_notes_what_got_better() -> None:
     assert expect(run(FULL, [line(k) for k in FULL]), listed) == 0
 
 
+CHILD = "child-released-by-consumer schema /0/"
+KNOWN = {"w": {"lifecycle": ["child-released-by-consumer schema"], "why": "a filed finding"}}
+
+
+def broken(case_id: str, *found: str, **extra: Any) -> dict[str, Any]:
+    """A line whose consumer released a child, as the observer also counts."""
+    lifecycle = {"incomplete": False, "count": len(found), "violations": list(found)}
+    out = line(case_id, lifecycle=lifecycle, observer={"violations": 1, "outstanding": 0})
+    out.update(extra)
+    return out
+
+
+def test_expected_passes_a_known_lifecycle_finding_and_nothing_beside_it() -> None:
+    ids = list(FULL)
+    report = run(FULL, [broken(k, CHILD) for k in ids])
+    assert cell_record(report, ids[0])["state"] == "disagree"
+    assert expect(report, KNOWN) == 0
+    assert expect(report, {}) == 1
+
+    changed = {"ver": 1, "sent": dict(SENT), "received": {**SENT, "logical": "c" * 32}}
+    both = cell_record(run(FULL, [broken(ids[0], CHILD, digest=changed)]), ids[0])
+    assert "logical digest changed" in both["reason"]
+    lost = {"ver": 1, "sent": dict(SENT), "received_error": "no memory"}
+    leak = {"violations": 1, "outstanding": 64}
+    more_children = {"violations": 2, "outstanding": 0}
+    cut = {"incomplete": True, "count": 1, "violations": [CHILD]}
+    uncounted = {"incomplete": False, "count": 2, "violations": [CHILD]}
+    for bad in (
+        broken(ids[0], CHILD, "released-twice schema /"),
+        broken(ids[0], "child-released-by-consumer array /0/"),
+        broken(ids[0], CHILD, digest=changed),
+        broken(ids[0], CHILD, digest=lost),
+        broken(ids[0], CHILD, observer=leak),
+        broken(ids[0], CHILD, observer=more_children),
+        broken(ids[0], CHILD, lifecycle=cut),
+        broken(ids[0], CHILD, lifecycle=uncounted),
+        broken(ids[0], CHILD, panicked=True),
+        broken(ACCEPT, CHILD, status="rejected"),
+    ):
+        lines = [bad if k == bad["id"] else broken(k, CHILD) for k in ids]
+        assert expect(run(FULL, lines), KNOWN) == 1, bad
+
+
+def test_expected_notes_a_known_lifecycle_finding_that_is_gone() -> None:
+    def notes(lines: list[dict[str, Any]]) -> str:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert diff_report.check_expected(run(FULL, lines), KNOWN) == 0
+        return out.getvalue()
+
+    assert "stale" in notes([line(k) for k in FULL])
+    assert "stale" not in notes([broken(k, CHILD) for k in FULL])
+
+
 def test_an_instrument_is_not_held_to_expectations() -> None:
     lines = [line(k) for k in FULL]
     lines[7]["digest"]["received"]["logical"] = "c" * 32
@@ -370,6 +424,8 @@ def test_malformed_expectations_are_refused() -> None:
         '[consumer.x]\nunrun = ["streamed"]\n',
         '[consumer.x]\nunrun = ["sideways"]\nwhy = "?"\n',
         '[consumer.x]\ndisagree = ["00"]\n',
+        '[consumer.x]\nlifecycle = ["released-twice schema"]\n',
+        '[consumer.x]\nlifecycle = ["released-thrice schema"]\nwhy = "?"\n',
         '[consumer.x]\nwhy = "?"\nunrn = ["EOF"]\n',
     ):
         with tempfile.TemporaryDirectory() as tmp:
