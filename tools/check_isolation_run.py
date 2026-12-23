@@ -6,7 +6,7 @@ against the library. This checks the *shipped binary*, over the real corpus, by
 reading the artifact it wrote rather than the output it printed: a CI step that
 greps its own echoed log is testing the echo.
 
-Three independent checks, selected by flag:
+Four independent checks, selected by flag:
 
     --cases N --crash-at K      isolation: the crash was recorded and the other
                                 consumer still finished
@@ -14,6 +14,9 @@ Three independent checks, selected by flag:
                                 actually enabled, one name per array element
     --expect-sent-only          the worker digests what it was handed and
                                 reports no `received` half
+    --expect-clean-exit         the worker ended with exit code 0. LeakSanitizer
+                                reports when the process ends, after the last
+                                result line, so no line can carry a leak it found
 
 `--crash-at` is the 1-based case index the faulty worker was told to fault on,
 so the expected number of surviving result lines is K - 1. That subtraction is
@@ -105,6 +108,16 @@ def check_sanitizers(report: dict[str, Any], worker: str, expected: list[str]) -
     return problems
 
 
+def check_clean_exit(report: dict[str, Any], worker: str) -> list[str]:
+    workers = {w["name"]: w for w in report["workers"]}
+    if worker not in workers:
+        return [f"no worker named {worker!r} in the report"]
+    ended = workers[worker]["termination"]
+    if ended != {"kind": "exited", "code": 0}:
+        return [f"{worker} did not exit cleanly: {ended}; see {workers[worker]['stderr_path']}"]
+    return []
+
+
 def check_sent_only(report: dict[str, Any], worker: str) -> list[str]:
     """The worker digests what it was handed and claims nothing came back.
 
@@ -151,9 +164,7 @@ def main() -> int:
     parser.add_argument("report", type=Path, help="path to run.json")
     parser.add_argument("--cases", type=int)
     parser.add_argument("--crash-at", type=int)
-    parser.add_argument(
-        "--worker", default="null", help="worker for --expect-sanitizers / --expect-sent-only"
-    )
+    parser.add_argument("--worker", default="null", help="worker for the --expect-* checks")
     parser.add_argument(
         "--expect-sanitizers",
         help="comma-separated names the header must report, e.g. address,undefined",
@@ -163,13 +174,17 @@ def main() -> int:
         action="store_true",
         help="every accepted line of --worker carries `sent` and no `received`",
     )
+    parser.add_argument(
+        "--expect-clean-exit", action="store_true", help="--worker ended with exit code 0"
+    )
     args = parser.parse_args()
 
     isolation = args.cases is not None and args.crash_at is not None
-    if not isolation and args.expect_sanitizers is None and not args.expect_sent_only:
+    asked = args.expect_sanitizers is not None or args.expect_sent_only or args.expect_clean_exit
+    if not isolation and not asked:
         parser.error(
             "nothing to check: pass --cases with --crash-at, --expect-sanitizers, "
-            "or --expect-sent-only"
+            "--expect-sent-only, or --expect-clean-exit"
         )
 
     report = json.loads(args.report.read_text(encoding="utf-8"))
@@ -189,6 +204,9 @@ def main() -> int:
     if args.expect_sent_only:
         problems += check_sent_only(report, args.worker)
         done.append(f"digest: {args.worker} reports `sent` on every accepted case, no `received`")
+    if args.expect_clean_exit:
+        problems += check_clean_exit(report, args.worker)
+        done.append(f"exit: {args.worker} ended with exit code 0")
 
     if problems:
         for problem in problems:

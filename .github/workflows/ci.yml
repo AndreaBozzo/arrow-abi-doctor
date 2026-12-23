@@ -383,6 +383,63 @@ jobs:
             echo "== $f"; head -c 20000 "$f"
           done
 
+  arrow-go:
+    name: linux / arrow go under asan + ubsan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: adapters/arrow_go/go.mod
+          cache-dependency-path: adapters/arrow_go/go.sum
+      - name: install
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+      - name: configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DABI_SANITIZERS=ON -DABI_WERROR=ON -DABI_ARROW_GO=ON
+      - name: build
+        run: cmake --build build
+      # Includes the reproducer of apache/arrow-go#1948. It requires the
+      # violation, so it fails the day the pinned Arrow Go stops doing it.
+      - name: test
+        run: ctest --test-dir build --output-on-failure
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      - name: generate corpus A
+        run: python3 tools/gen_corpus.py
+      # Every cell has the violation above. docs/expected-results.toml allows it
+      # alone, so a changed digest or a leak beside it still fails.
+      - name: arrow go under the coordinator
+        run: |
+          w=./build/adapters/arrow_go/abi-worker-arrow-go
+          cargo run --quiet -p abi-coordinator -- \
+            --worker null=./build/adapters/abi-worker-null \
+            --worker go=$w \
+            --worker-arg go=--consumer --worker-arg go=arrow-go \
+            --worker go-full=$w \
+            --worker-arg go-full=--consumer --worker-arg go-full=arrow-go-full \
+            --cases corpus/a --out "$RUNNER_TEMP/go"
+          for w in go go-full; do
+            python3 tools/check_isolation_run.py "$RUNNER_TEMP/go/run.json" \
+              --worker "$w" --expect-sanitizers address,undefined --expect-clean-exit
+          done
+          python3 tools/diff_report.py "$RUNNER_TEMP/go/run.json" --expect
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      - name: worker stderr
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/go/*.stderr; do
+            echo "== $f"; head -c 20000 "$f"
+          done
+
   windows-msvc:
     name: windows / msvc
     runs-on: windows-latest
