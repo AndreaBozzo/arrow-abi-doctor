@@ -244,6 +244,15 @@ def test_a_type_limit_covers_an_accept_cell() -> None:
     assert cell_record(report, ACCEPT)["route"] == "compatibility"
 
 
+def test_a_changed_digest_is_a_defect_even_on_a_rejected_cell() -> None:
+    # A stream can hand back a batch and refuse a later one.
+    changed = {"ver": 1, "sent": dict(SENT), "received": {**SENT, "logical": "c" * 32}}
+    report = run(DIRECT, [line(EITHER, "rejected", detail="later batch", digest=changed)])
+    assert cell_record(report, EITHER)["state"] == "disagree"
+    same = run(DIRECT, [line(EITHER, "rejected", detail="later batch")])
+    assert cell_record(same, EITHER)["state"] == "agree"
+
+
 def test_a_panic_is_a_defect_even_on_an_either_cell() -> None:
     lines = [line(k) for k in DIRECT]
     next(x for x in lines if x["id"] == EITHER).update(
@@ -394,6 +403,7 @@ def test_expected_passes_a_known_lifecycle_finding_and_nothing_beside_it() -> No
         broken(ids[0], CHILD, lifecycle=uncounted),
         broken(ids[0], CHILD, panicked=True),
         broken(ACCEPT, CHILD, status="rejected"),
+        broken(EITHER, CHILD, status="rejected", digest=changed),
     ):
         lines = [bad if k == bad["id"] else broken(k, CHILD) for k in ids]
         assert expect(run(FULL, lines), KNOWN) == 1, bad

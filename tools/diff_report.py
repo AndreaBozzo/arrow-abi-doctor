@@ -139,6 +139,11 @@ def classify(  # noqa: PLR0911, PLR0912
     if obs.get("outstanding", 0) and not obs.get("capsules_outstanding", 0):
         return "disagree", "defect", f"leak: {obs['outstanding']} bytes outstanding"
 
+    digest = line.get("digest") or {}
+    sent, received = digest.get("sent"), digest.get("received")
+    if sent and received and sent["logical"] != received["logical"]:
+        return "disagree", "defect", "silent divergence: the logical digest changed"
+
     if status == "rejected":
         entry = documented(limits, consumer, cell, detail)
         if entry is not None:
@@ -147,8 +152,6 @@ def classify(  # noqa: PLR0911, PLR0912
             return "disagree", "defect", f"rejected an ACCEPT cell: {detail}"
         return "agree", "undocumented", detail
 
-    digest = line.get("digest") or {}
-    sent, received = digest.get("sent"), digest.get("received")
     if sent and not received and digest.get("received_error"):
         # Something came back and could not be digested, so nothing was
         # compared: a cell with no verdict. An absent `received` is different
@@ -156,11 +159,8 @@ def classify(  # noqa: PLR0911, PLR0912
         return "not-run", None, f"what came back could not be digested: {digest['received_error']}"
     if sent and not received and hands_back:
         return "not-run", None, "hands the data back, but the line has no received digest"
-    if sent and received:
-        if sent["logical"] != received["logical"]:
-            return "disagree", "defect", "silent divergence: the logical digest changed"
-        if sent["physical"] != received["physical"]:
-            return "agree", "representation", "layout changed, data intact"
+    if sent and received and sent["physical"] != received["physical"]:
+        return "agree", "representation", "layout changed, data intact"
     return "agree", None, detail
 
 
